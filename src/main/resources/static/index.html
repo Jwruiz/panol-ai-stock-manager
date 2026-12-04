@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pañol Digital</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="app">
+    <div class="header">
+        <h1>🏗️ Pañol Central</h1>
+        <a href="/api/inventario/excel" class="btn-excel">📥 Bajar Excel</a>
+    </div>
+
+    <div class="chat" id="chat"></div>
+
+    <!-- Botones de consulta rápida (táctiles) -->
+    <div class="rapidos">
+        <button onclick="rapido('stock')">📦 Ver Stock</button>
+        <button onclick="rapido('Entraron 10 cintas aisladoras 3M')">📥 Ingreso rápido</button>
+        <button onclick="rapido('Salieron 2 llaves térmicas para edificio Cabildo')">📤 Salida a obra</button>
+    </div>
+
+
+    <!-- Barra de escritura -->
+    <div class="input-area">
+        <input type="text" id="msg" placeholder="Escribe un mensaje o consulta..." autocomplete="off">
+        <button class="btn-enviar" onclick="enviar()">➤</button>
+    </div>
+</div>
+
+<script>
+    const chat = document.getElementById('chat');
+    const input = document.getElementById('msg');
+
+    // Enviar mensaje al presionar Enter
+    input.addEventListener('keypress', function (e) {
+      if (e.key === 'Enter') enviar();
+    });
+
+    function agregar(texto, tipo) {
+      const div = document.createElement('div');
+      div.className = 'msg ' + tipo;
+      div.innerHTML = texto
+        .replace(/\n/g, '<br>')
+        .replace(/\*(.*?)\*/g, '<b>$1</b>');
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    function rapido(texto) {
+      input.value = texto;
+      enviar();
+    }
+
+    async function enviar() {
+      const texto = input.value.trim();
+      if (!texto) return;
+      agregar(texto, 'user');
+      input.value = '';
+
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mensaje: texto })
+      });
+      const data = await res.json();
+      agregar(data.respuesta, 'bot');
+    }
+</script>
+
+</body>
+</html>

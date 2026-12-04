@@ -12,3 +12,7 @@ target/
 .DS_Store
 Thumbs.db
 *.log
+
+# Credenciales y configuracion local
+src/main/resources/application.properties
+docker-compose.yml
