@@ -3,7 +3,18 @@ package com.panol.demo.dto;
 import java.util.List;
 
 public record SolicitudStockDTO(
-        String tipoOperacion, // "ENTRADA" o "SALIDA"
-        String destino,       // Ej: "Cuadrilla de Pedro" o "Depósito"
+        TipoOperacion tipoOperacion,
+        String destino,
+        String responsable,
+        String comprobante,
+        boolean ambiguo,
+        List<String> faltantes,
+        String aclaracionSugerida,
         List<ItemMovimientoDTO> items
-) {}
+) {
+    public enum TipoOperacion {
+        ENTRADA,
+        SALIDA,
+        DESCONOCIDO
+    }
+}

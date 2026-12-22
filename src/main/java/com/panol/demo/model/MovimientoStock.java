@@ -32,6 +32,10 @@ public class MovimientoStock {
 
     private LocalDateTime fecha;
 
+    private String responsable; // ej: operario que retira o entrega
+
+    private String comprobante; // ej: remito, vale, orden o referencia
+
     @PrePersist
     public void asignarFecha() {
         if (this.fecha == null) {

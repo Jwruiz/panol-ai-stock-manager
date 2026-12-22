@@ -31,7 +31,6 @@ public class ExcelController {
     public ResponseEntity<byte[]> descargarExcel() throws IOException {
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
 
-            // Estilo para encabezados en negrita
             CellStyle headerStyle = workbook.createCellStyle();
             Font font = workbook.createFont();
             font.setBold(true);
@@ -51,11 +50,15 @@ public class ExcelController {
             int rowIdx = 1;
             for (Producto p : productos) {
                 Row row = sheetStock.createRow(rowIdx++);
+                int stockActual = p.getStockActual() != null ? p.getStockActual() : 0;
+                String nombreProd = p.getNombre() != null ? p.getNombre().toUpperCase() : "-";
+                String unidadProd = (p.getUnidad() != null && !p.getUnidad().isBlank()) ? p.getUnidad() : "unidades";
+
                 row.createCell(0).setCellValue(p.getId() != null ? p.getId() : 0);
-                row.createCell(1).setCellValue(p.getNombre().toUpperCase());
-                row.createCell(2).setCellValue(p.getUnidad());
-                row.createCell(3).setCellValue(p.getStockActual());
-                row.createCell(4).setCellValue(p.getStockActual() <= 5 ? "⚠️ REPONER" : "✅ OK");
+                row.createCell(1).setCellValue(nombreProd);
+                row.createCell(2).setCellValue(unidadProd);
+                row.createCell(3).setCellValue(stockActual);
+                row.createCell(4).setCellValue(stockActual <= 5 ? "⚠️ REPONER" : "✅ OK");
             }
             for (int i = 0; i < colsStock.length; i++) {
                 sheetStock.autoSizeColumn(i);
@@ -63,7 +66,15 @@ public class ExcelController {
 
             // --- HOJA 2: HISTORIAL DE MOVIMIENTOS ---
             Sheet sheetMov = workbook.createSheet("Historial Movimientos");
-            String[] colsMov = {"Fecha y Hora", "Tipo", "Material", "Cantidad", "Destino / Obra"};
+            String[] colsMov = {
+                    "Fecha y Hora",
+                    "Tipo",
+                    "Material",
+                    "Cantidad",
+                    "Destino / Obra",
+                    "Responsable",
+                    "Comprobante"
+            };
             Row headerMov = sheetMov.createRow(0);
             for (int i = 0; i < colsMov.length; i++) {
                 Cell cell = headerMov.createCell(i);
@@ -76,11 +87,22 @@ public class ExcelController {
             int movIdx = 1;
             for (MovimientoStock m : movimientos) {
                 Row row = sheetMov.createRow(movIdx++);
+                String tipoStr = m.getTipo() != null ? m.getTipo().name() : "-";
+                String prodStr = (m.getProducto() != null && m.getProducto().getNombre() != null)
+                        ? m.getProducto().getNombre().toUpperCase()
+                        : "-";
+                int cant = m.getCantidad() != null ? m.getCantidad() : 0;
+                String destinoStr = (m.getDestino() != null && !m.getDestino().isBlank()) ? m.getDestino() : "-";
+                String responsableStr = (m.getResponsable() != null && !m.getResponsable().isBlank()) ? m.getResponsable() : "-";
+                String comprobanteStr = (m.getComprobante() != null && !m.getComprobante().isBlank()) ? m.getComprobante() : "-";
+
                 row.createCell(0).setCellValue(m.getFecha() != null ? m.getFecha().format(fmt) : "-");
-                row.createCell(1).setCellValue(m.getTipo().name());
-                row.createCell(2).setCellValue(m.getProducto().getNombre().toUpperCase());
-                row.createCell(3).setCellValue(m.getCantidad());
-                row.createCell(4).setCellValue(m.getDestino() != null ? m.getDestino() : "-");
+                row.createCell(1).setCellValue(tipoStr);
+                row.createCell(2).setCellValue(prodStr);
+                row.createCell(3).setCellValue(cant);
+                row.createCell(4).setCellValue(destinoStr);
+                row.createCell(5).setCellValue(responsableStr);
+                row.createCell(6).setCellValue(comprobanteStr);
             }
             for (int i = 0; i < colsMov.length; i++) {
                 sheetMov.autoSizeColumn(i);
