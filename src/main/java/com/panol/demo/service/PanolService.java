@@ -13,8 +13,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 @Service
 public class PanolService {
@@ -174,6 +173,7 @@ public class PanolService {
         return aplicarMovimiento(comando);
     }
 
+
     @Transactional
     public String aplicarMovimiento(MovimientoStockCommand comando) {
         boolean esEntrada = comando.tipoOperacion() == MovimientoStockCommand.TipoOperacionConfirmada.ENTRADA;
@@ -190,8 +190,26 @@ public class PanolService {
         }
         respuesta.append("\n");
 
-        for (MovimientoStockCommand.LineaMovimientoConfirmada linea : comando.lineas()) {
-            Producto producto = productoRepository.findById(linea.productoId())
+        // 1. Consolidar por productoId (si hay duplicados) y ordenar por productoId para adquirir locks en orden fijo
+        Map<Long, MovimientoStockCommand.LineaMovimientoConfirmada> consolidadas = new LinkedHashMap<>();
+        comando.lineas().stream()
+                .sorted(Comparator.comparing(
+                        MovimientoStockCommand.LineaMovimientoConfirmada::productoId,
+                        Comparator.nullsLast(Comparator.naturalOrder())
+                ))
+                .forEach(linea -> consolidadas.merge(
+                        linea.productoId(),
+                        linea,
+                        (existente, nueva) -> new MovimientoStockCommand.LineaMovimientoConfirmada(
+                                existente.productoId(),
+                                existente.cantidad() + nueva.cantidad(),
+                                existente.unidad()
+                        )
+                ));
+
+        // 2. Adquirir locks pesimistas siempre en orden ascendente de productoId
+        for (MovimientoStockCommand.LineaMovimientoConfirmada linea : consolidadas.values()) {
+            Producto producto = productoRepository.findByIdForUpdate(linea.productoId())
                     .orElseThrow(() -> new IllegalStateException(
                             "Producto no encontrado al aplicar movimiento: " + linea.productoId()));
 
@@ -226,7 +244,6 @@ public class PanolService {
 
         return respuesta.toString();
     }
-
     private Producto crearProductoNuevo(String nombre, String unidad) {
         Producto nuevo = new Producto();
         nuevo.setNombre(nombre);
