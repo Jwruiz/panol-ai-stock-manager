@@ -36,6 +36,9 @@ public class MovimientoStock {
 
     private String comprobante; // ej: remito, vale, orden o referencia
 
+    @Column(name = "idempotency_key", unique = true, length = 128)
+    private String idempotencyKey;
+
     @PrePersist
     public void asignarFecha() {
         if (this.fecha == null) {

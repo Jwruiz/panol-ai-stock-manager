@@ -23,7 +23,6 @@
         <button onclick="rapido('Salieron 2 llaves térmicas para edificio Cabildo')">📤 Salida a obra</button>
     </div>
 
-
     <!-- Barra de escritura -->
     <div class="input-area">
         <input type="text" id="msg" placeholder="Escribe un mensaje o consulta..." autocomplete="off">
@@ -35,39 +34,101 @@
     const chat = document.getElementById('chat');
     const input = document.getElementById('msg');
 
+    // Estado de idempotencia para el envío actual
+    let pendingIdempotencyKey = null;
+    let lastDraftText = null;
+    let jwtToken = null; // Listo para conectar cuando sumes el login con JWT
+
+    function getIdempotencyKey(texto) {
+        if (!pendingIdempotencyKey || lastDraftText !== texto) {
+            pendingIdempotencyKey = (crypto.randomUUID)
+                ? crypto.randomUUID()
+                : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+            lastDraftText = texto;
+        }
+        return pendingIdempotencyKey;
+    }
+
+    function clearIdempotencyKey() {
+        pendingIdempotencyKey = null;
+        lastDraftText = null;
+    }
+
     // Enviar mensaje al presionar Enter
     input.addEventListener('keypress', function (e) {
-      if (e.key === 'Enter') enviar();
+        if (e.key === 'Enter') enviar();
     });
 
     function agregar(texto, tipo) {
-      const div = document.createElement('div');
-      div.className = 'msg ' + tipo;
-      div.innerHTML = texto
-        .replace(/\n/g, '<br>')
-        .replace(/\*(.*?)\*/g, '<b>$1</b>');
-      chat.appendChild(div);
-      chat.scrollTop = chat.scrollHeight;
+        const div = document.createElement('div');
+        div.className = 'msg ' + tipo;
+        div.innerHTML = texto
+            .replace(/\n/g, '<br>')
+            .replace(/\*(.*?)\*/g, '<b>$1</b>');
+        chat.appendChild(div);
+        chat.scrollTop = chat.scrollHeight;
     }
 
     function rapido(texto) {
-      input.value = texto;
-      enviar();
+        input.value = texto;
+        enviar();
+    }
+
+    async function extraerMensajeError(res) {
+        const rawText = (await res.text()).trim();
+        if (!rawText) {
+            return `⚠️ No se pudo procesar el envío (HTTP ${res.status}). Podés reintentar sin duplicar.`;
+        }
+
+        try {
+            const parsed = JSON.parse(rawText);
+            const detalle = parsed.respuesta || parsed.mensaje || parsed.message || parsed.error;
+            if (detalle && typeof detalle === 'string' && detalle.trim()) {
+                return detalle.trim();
+            }
+        } catch (_) {
+            // No era JSON: se usa como texto plano
+        }
+
+        return rawText;
     }
 
     async function enviar() {
-      const texto = input.value.trim();
-      if (!texto) return;
-      agregar(texto, 'user');
-      input.value = '';
+        const texto = input.value.trim();
+        if (!texto) return;
 
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mensaje: texto })
-      });
-      const data = await res.json();
-      agregar(data.respuesta, 'bot');
+        const idempotencyKey = getIdempotencyKey(texto);
+        agregar(texto, 'user');
+        input.value = '';
+
+        try {
+            const headers = {
+                'Content-Type': 'application/json',
+                'Idempotency-Key': idempotencyKey
+            };
+
+            if (jwtToken) {
+                headers['Authorization'] = `Bearer ${jwtToken}`;
+            }
+
+            const res = await fetch('/api/chat', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ mensaje: texto })
+            });
+
+            if (!res.ok) {
+                const mensajeError = await extraerMensajeError(res);
+                agregar(mensajeError, 'bot');
+                return;
+            }
+
+            const data = await res.json();
+            clearIdempotencyKey();
+            agregar(data.respuesta, 'bot');
+        } catch (err) {
+            agregar('⚠️ Error de conexión al enviar. Si reintentás con el mismo texto, se usará la misma clave de idempotencia.', 'bot');
+        }
     }
 </script>
 

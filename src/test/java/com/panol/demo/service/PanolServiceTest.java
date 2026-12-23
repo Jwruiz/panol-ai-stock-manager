@@ -1,17 +1,10 @@
 package com.panol.demo.service;
 
 import com.panol.demo.dto.MovimientoStockCommand;
+import com.panol.demo.dto.ResultadoStockResponse;
 import com.panol.demo.model.Producto;
 import com.panol.demo.repository.MovimientoStockRepository;
 import com.panol.demo.repository.ProductoRepository;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InOrder;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.ai.chat.client.ChatClient;
-
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
@@ -21,12 +14,24 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -46,12 +51,52 @@ class PanolServiceTest {
     @Mock
     private MovimientoStockRepository movimientoRepository;
 
+    @Mock
+    private PlatformTransactionManager transactionManager;
+
     private PanolService panolService;
 
     @BeforeEach
     void setUp() {
         when(chatClientBuilder.build()).thenReturn(chatClient);
-        panolService = new PanolService(chatClientBuilder, productoRepository, movimientoRepository);
+        lenient().when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        panolService = new PanolService(
+                chatClientBuilder,
+                productoRepository,
+                movimientoRepository,
+                transactionManager
+        );
+    }
+
+    @Test
+    void procesarMensajeIdempotente_cuandoYaExisteClave_debeMarcarDuplicadoSinConsultarRepoDeNuevo() {
+        String clave = "idem-12345";
+        when(movimientoRepository.existsByIdempotencyKey(clave)).thenReturn(true);
+
+        ResultadoStockResponse res = panolService.procesarMensajeIdempotente(
+                "Salieron 2 llaves térmicas para edificio Cabildo",
+                clave
+        );
+
+        assertTrue(res.duplicado());
+        assertEquals(clave, res.idempotencyKey());
+        assertNotNull(res.respuesta());
+        assertFalse(res.respuesta().isBlank());
+        verify(movimientoRepository).existsByIdempotencyKey(clave);
+    }
+
+    @Test
+    void procesarMensajeIdempotente_cuandoEsConsultaStock_noDebeBloquearPorIdempotencia() {
+        String clave = "idem-consulta-1";
+        when(productoRepository.findAll()).thenReturn(List.of());
+
+        ResultadoStockResponse res = panolService.procesarMensajeIdempotente("stock", clave);
+
+        assertNotNull(res);
+        assertFalse(res.duplicado());
+        assertEquals(clave, res.idempotencyKey());
+        verify(productoRepository).findAll();
+        verify(movimientoRepository, never()).existsByIdempotencyKey(any());
     }
 
     @Test

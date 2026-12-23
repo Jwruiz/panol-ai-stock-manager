@@ -9,6 +9,7 @@ public record MovimientoStockCommand(
         String destino,
         List<LineaMovimientoConfirmada> lineas
 ) {
+
     public enum TipoOperacionConfirmada {
         ENTRADA,
         SALIDA

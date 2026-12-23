@@ -2,18 +2,26 @@ package com.panol.demo.service;
 
 import com.panol.demo.dto.ItemMovimientoDTO;
 import com.panol.demo.dto.MovimientoStockCommand;
+import com.panol.demo.dto.ResultadoStockResponse;
 import com.panol.demo.dto.SolicitudStockDTO;
 import com.panol.demo.model.MovimientoStock;
 import com.panol.demo.model.Producto;
 import com.panol.demo.model.TipoMovimiento;
 import com.panol.demo.repository.MovimientoStockRepository;
 import com.panol.demo.repository.ProductoRepository;
+import java.text.Normalizer;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.*;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class PanolService {
@@ -21,253 +29,362 @@ public class PanolService {
     private final ChatClient chatClient;
     private final ProductoRepository productoRepository;
     private final MovimientoStockRepository movimientoRepository;
+    private final TransactionTemplate transactionTemplate;
 
-    @Value("${app.public.url:http://localhost:8080}")
-    private String publicUrl;
-
-    public PanolService(ChatClient.Builder chatClientBuilder,
-                        ProductoRepository productoRepository,
-                        MovimientoStockRepository movimientoRepository) {
+    public PanolService(
+            ChatClient.Builder chatClientBuilder,
+            ProductoRepository productoRepository,
+            MovimientoStockRepository movimientoRepository,
+            PlatformTransactionManager transactionManager) {
         this.chatClient = chatClientBuilder.build();
         this.productoRepository = productoRepository;
         this.movimientoRepository = movimientoRepository;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
-
-    public String procesarMensajeWhatsApp(String mensajeUsuario) {
-        String textoLimpio = mensajeUsuario.trim().toLowerCase();
-
-        // 1. Atajo rápido para pedir el Excel sin pasar por la IA
-        if (textoLimpio.contains("excel") || textoLimpio.contains("reporte") || textoLimpio.contains("planilla")) {
-            return "📊 *Reporte de Inventario listo*\n" +
-                    "Descargá la planilla actualizada con stock y movimientos desde acá:\n" +
-                    publicUrl + "/api/inventario/excel";
-        }
-
-        // 2. Atajo rápido para consultar el stock por chat
-        if (textoLimpio.equals("stock") || textoLimpio.contains("ver inventario")) {
-            return generarResumenStockTexto();
-        }
-
-        // 3. Procesamiento con Ollama vía Spring AI
-        SolicitudStockDTO solicitud = chatClient.prompt()
-                .system("""
-                    Eres un asistente experto de control de stock para mantenimiento edilicio.
-                    Analiza el mensaje del operador y extrae:
-                    - tipoOperacion: DEBE ser estrictamente uno de estos tres valores:
-                      * "ENTRADA" -> si indica ingreso, entrada, entraron, ingresaron, llegaron, compra, reposición, alta o devolución al pañol.
-                      * "SALIDA" -> si indica salida, salieron, retiro, retiraron, llevé, usé, entrega a obra o baja.
-                      * "DESCONOCIDO" -> si el mensaje NO aclara explícitamente si el material entra o sale (ej: "3 taladros", "cinta aisladora"). NO adivines ni asumas SALIDA por defecto.
-                    - destino: el edificio, consorcio, obra o ubicación mencionada (si no se menciona, devuelve "No especificado").
-                    - responsable: nombre o rol de quien retira, entrega, solicita o reporta el movimiento si aparece explícito (si no se menciona, devuelve null).
-                    - comprobante: número o referencia de remito, vale, factura, orden o comprobante si aparece explícito (si no se menciona, devuelve null).
-                    - ambiguo: true si falta información clave o si el mensaje es ambiguo o incompleto; false si está claro.
-                    - faltantes: lista de datos faltantes si aplica (ej: "CANTIDAD", "DESTINO", "ESPECIFICACION", "TIPO_MOVIMIENTO"); vacía si no falta nada.
-                    - aclaracionSugerida: pregunta breve para pedir el dato faltante, o cadena vacía si no hace falta aclarar.
-                    - items: lista de productos con su cantidad y unidad, normalizando el nombre en singular (ej: 'atornilladora dewalt', 'llave termica').
-                    """)
-                .user(mensajeUsuario)
-                .call()
-                .entity(SolicitudStockDTO.class);
-
-        if (solicitud == null || solicitud.items() == null || solicitud.items().isEmpty()) {
-            return "🤔 *No pude identificar los materiales.*\n" +
-                    "Por favor, aclarame:\n" +
-                    "• ¿Es un *ingreso* o una *salida*?\n" +
-                    "• ¿Qué *material* y *cantidad*?\n\n" +
-                    "_Ejemplo: \"Ingreso de 3 atornilladoras Dewalt\" o \"Salida de 2 térmicas para edificio Cabildo\"._";
-        }
-
-        // 4. Chequeo de ambigüedad o campos faltantes reportados por la extracción
-        if (solicitud.ambiguo() || (solicitud.faltantes() != null && !solicitud.faltantes().isEmpty())) {
-            String detalle = (solicitud.aclaracionSugerida() != null && !solicitud.aclaracionSugerida().isBlank())
-                    ? solicitud.aclaracionSugerida().trim()
-                    : "Indicá si es *ingreso* o *salida*, qué *material*, qué *cantidad* y para qué *destino*.";
-            return "⚠️ *Mensaje incompleto o ambiguo*\n" + detalle;
-        }
-
-        // 5. Validación estricta de operación y mapeo a TipoOperacionConfirmada
-        SolicitudStockDTO.TipoOperacion op = solicitud.tipoOperacion();
-        MovimientoStockCommand.TipoOperacionConfirmada tipoConfirmado;
-        TipoMovimiento tipoModelo;
-
-        if (op == SolicitudStockDTO.TipoOperacion.ENTRADA) {
-            tipoConfirmado = MovimientoStockCommand.TipoOperacionConfirmada.ENTRADA;
-            tipoModelo = TipoMovimiento.ENTRADA;
-        } else if (op == SolicitudStockDTO.TipoOperacion.SALIDA) {
-            tipoConfirmado = MovimientoStockCommand.TipoOperacionConfirmada.SALIDA;
-            tipoModelo = TipoMovimiento.SALIDA;
-        } else {
-            return "❓ *Falta aclarar el tipo de operación*\n" +
-                    "Detecté los materiales, pero no me quedó claro si es un *INGRESO (entrada)* o una *SALIDA (retiro a obra)*.\n\n" +
-                    "Por favor, repetí el mensaje indicando la acción (ej: _\"Ingreso de 3 atornilladoras\"_ o _\"Salida de 3 atornilladoras\"_).";
-        }
-
-        String responsableTexto = (solicitud.responsable() != null && !solicitud.responsable().isBlank())
-                ? solicitud.responsable().trim()
-                : null;
-
-        String comprobanteTexto = (solicitud.comprobante() != null && !solicitud.comprobante().isBlank())
-                ? solicitud.comprobante().trim()
-                : null;
-
-        String destinoTexto = (solicitud.destino() != null && !solicitud.destino().isBlank())
-                ? solicitud.destino().trim()
-                : "No especificado";
-
-        // 6. Validación de ítems y detección de ambigüedad en catálogo antes de descontar
-        List<MovimientoStockCommand.LineaMovimientoConfirmada> lineasValidas = new ArrayList<>();
-
-        for (ItemMovimientoDTO item : solicitud.items()) {
-            if (item.producto() == null || item.producto().isBlank() || item.cantidad() == null || item.cantidad() <= 0) {
-                return "⚠️ *Falta aclarar la cantidad o el nombre del material.*\n" +
-                        "Indicá un número mayor a cero (ej: _\"Ingreso de 3 atornilladoras Dewalt\"_).";
-            }
-
-            String nombreBuscado = item.producto().trim();
-            List<Producto> coincidencias = productoRepository.findAllByNombreContainingIgnoreCase(nombreBuscado);
-
-            if (coincidencias.size() > 1) {
-                StringBuilder opciones = new StringBuilder(
-                        "⚠️ *Mensaje ambiguo: encontré más de un producto parecido a \"" + nombreBuscado + "\":*\n");
-                for (Producto p : coincidencias) {
-                    opciones.append("• ")
-                            .append(p.getNombre())
-                            .append(" (")
-                            .append(p.getStockActual())
-                            .append(" ")
-                            .append(p.getUnidad())
-                            .append(")\n");
-                }
-                opciones.append("\nAclarame cuál querés mover para registrar el movimiento.");
-                return opciones.toString();
-            }
-
-            Producto producto = coincidencias.isEmpty()
-                    ? crearProductoNuevo(nombreBuscado, item.unidad())
-                    : coincidencias.get(0);
-
-            if (tipoModelo == TipoMovimiento.SALIDA && producto.getStockActual() < item.cantidad()) {
-                return String.format("❌ *Operación cancelada*\nStock insuficiente de *%s*.\n• Solicitado: %d %s\n• Disponible: %d %s",
-                        producto.getNombre(), item.cantidad(), producto.getUnidad(), producto.getStockActual(), producto.getUnidad());
-            }
-
-            String unidadFinal = (item.unidad() != null && !item.unidad().isBlank())
-                    ? item.unidad().trim()
-                    : producto.getUnidad();
-
-            lineasValidas.add(new MovimientoStockCommand.LineaMovimientoConfirmada(
-                    producto.getId(),
-                    item.cantidad(),
-                    unidadFinal
-            ));
-        }
-
-        // 7. Construir el comando validado en el orden exacto de MovimientoStockCommand
-        MovimientoStockCommand comando = new MovimientoStockCommand(
-                tipoConfirmado,
-                responsableTexto,
-                comprobanteTexto,
-                destinoTexto,
-                lineasValidas
-        );
-        return aplicarMovimiento(comando);
-    }
-
 
     @Transactional
     public String aplicarMovimiento(MovimientoStockCommand comando) {
-        boolean esEntrada = comando.tipoOperacion() == MovimientoStockCommand.TipoOperacionConfirmada.ENTRADA;
-        TipoMovimiento tipoModelo = esEntrada ? TipoMovimiento.ENTRADA : TipoMovimiento.SALIDA;
-
-        StringBuilder respuesta = new StringBuilder();
-        respuesta.append(esEntrada ? "📥 *ENTRADA REGISTRADA*\n" : "📤 *SALIDA REGISTRADA*\n");
-        respuesta.append("📍 *Destino/Obra:* ").append(comando.destino()).append("\n");
-        if (comando.responsable() != null) {
-            respuesta.append("👷 *Responsable:* ").append(comando.responsable()).append("\n");
+        if (comando == null || comando.lineas() == null || comando.lineas().isEmpty()) {
+            throw new IllegalArgumentException("El movimiento debe contener al menos una línea");
         }
-        if (comando.comprobante() != null) {
-            respuesta.append("🧾 *Comprobante:* ").append(comando.comprobante()).append("\n");
+
+        // Consolidar cantidades por productoId manteniendo orden ascendente de ID para evitar deadlocks
+        Map<Long, Integer> cantidadesPorProducto = new TreeMap<>();
+        for (MovimientoStockCommand.LineaMovimientoConfirmada linea : comando.lineas()) {
+            cantidadesPorProducto.merge(linea.productoId(), linea.cantidad(), Integer::sum);
         }
-        respuesta.append("\n");
 
-        // 1. Consolidar por productoId (si hay duplicados) y ordenar por productoId para adquirir locks en orden fijo
-        Map<Long, MovimientoStockCommand.LineaMovimientoConfirmada> consolidadas = new LinkedHashMap<>();
-        comando.lineas().stream()
-                .sorted(Comparator.comparing(
-                        MovimientoStockCommand.LineaMovimientoConfirmada::productoId,
-                        Comparator.nullsLast(Comparator.naturalOrder())
-                ))
-                .forEach(linea -> consolidadas.merge(
-                        linea.productoId(),
-                        linea,
-                        (existente, nueva) -> new MovimientoStockCommand.LineaMovimientoConfirmada(
-                                existente.productoId(),
-                                existente.cantidad() + nueva.cantidad(),
-                                existente.unidad()
-                        )
-                ));
+        boolean esSalida = comando.tipoOperacion() == MovimientoStockCommand.TipoOperacionConfirmada.SALIDA;
+        StringBuilder detalle = new StringBuilder();
 
-        // 2. Adquirir locks pesimistas siempre en orden ascendente de productoId
-        for (MovimientoStockCommand.LineaMovimientoConfirmada linea : consolidadas.values()) {
-            Producto producto = productoRepository.findByIdForUpdate(linea.productoId())
-                    .orElseThrow(() -> new IllegalStateException(
-                            "Producto no encontrado al aplicar movimiento: " + linea.productoId()));
+        for (Map.Entry<Long, Integer> entry : cantidadesPorProducto.entrySet()) {
+            Long productoId = entry.getKey();
+            int cantidadTotal = entry.getValue();
 
-            if (!esEntrada && producto.getStockActual() < linea.cantidad()) {
-                throw new IllegalStateException("Stock insuficiente para " + producto.getNombre());
+            Producto producto = productoRepository.findByIdForUpdate(productoId)
+                    .orElseThrow(() -> new IllegalArgumentException("Producto no encontrado: " + productoId));
+
+            int stockActual = producto.getStockActual() != null ? producto.getStockActual() : 0;
+            if (esSalida && cantidadTotal > stockActual) {
+                throw new IllegalStateException(
+                        "Stock insuficiente para " + producto.getNombre()
+                                + " (disponible: " + stockActual + ", solicitado: " + cantidadTotal + ")"
+                );
             }
 
-            int nuevoStock = esEntrada
-                    ? producto.getStockActual() + linea.cantidad()
-                    : producto.getStockActual() - linea.cantidad();
-
+            int nuevoStock = esSalida ? stockActual - cantidadTotal : stockActual + cantidadTotal;
             producto.setStockActual(nuevoStock);
             productoRepository.save(producto);
 
-            MovimientoStock mov = new MovimientoStock();
-            mov.setProducto(producto);
-            mov.setTipo(tipoModelo);
-            mov.setCantidad(linea.cantidad());
-            mov.setDestino(comando.destino());
-            mov.setResponsable(comando.responsable());
-            mov.setComprobante(comando.comprobante());
-            movimientoRepository.save(mov);
-
-            respuesta.append(String.format("• *%s:* %d %s\n   └ Stock restante: *%d %s*",
-                    producto.getNombre().toUpperCase(), linea.cantidad(), linea.unidad(), nuevoStock, producto.getUnidad()));
-
-            if (nuevoStock <= 5) {
-                respuesta.append(" ⚠️ _(Stock bajo - Reponer)_");
-            }
-            respuesta.append("\n");
+            detalle.append("- ")
+                    .append(producto.getNombre())
+                    .append(": ")
+                    .append(cantidadTotal)
+                    .append(" ")
+                    .append(producto.getUnidad())
+                    .append(" (stock restante: ")
+                    .append(nuevoStock)
+                    .append(")\n");
         }
 
-        return respuesta.toString();
-    }
-    private Producto crearProductoNuevo(String nombre, String unidad) {
-        Producto nuevo = new Producto();
-        nuevo.setNombre(nombre);
-        nuevo.setUnidad((unidad != null && !unidad.isBlank()) ? unidad.trim() : "unidades");
-        nuevo.setStockActual(0);
-        return productoRepository.save(nuevo);
-    }
+        String etiquetaOperacion = esSalida ? "SALIDA REGISTRADA" : "ENTRADA REGISTRADA";
+        String destinoTexto = (comando.destino() != null && !comando.destino().isBlank())
+                ? " - Destino: " + comando.destino()
+                : "";
 
-    private String generarResumenStockTexto() {
-        List<Producto> productos = productoRepository.findAll();
-        if (productos.isEmpty()) {
-            return "📦 El inventario está vacío todavía.";
-        }
-        StringBuilder sb = new StringBuilder("📦 *STOCK ACTUAL EN PAÑOL*\n\n");
-        for (Producto p : productos) {
-            sb.append(String.format("• *%s:* %d %s", p.getNombre().toUpperCase(), p.getStockActual(), p.getUnidad()));
-            if (p.getStockActual() <= 5) sb.append(" ⚠️");
-            sb.append("\n");
-        }
-        sb.append("\n_Escribí *excel* para descargar la planilla completa._");
-        return sb.toString();
+        return etiquetaOperacion + destinoTexto + "\n" + detalle.toString().trim();
     }
 
     public List<Producto> obtenerStockActual() {
         return productoRepository.findAll();
+    }
+
+    public ResultadoStockResponse procesarMensajeIdempotente(String mensaje, String idempotencyKey) {
+        if (esConsultaStock(mensaje)) {
+            String resumenStock = formatearResumenStock(obtenerStockActual());
+            return ResultadoStockResponse.procesado(idempotencyKey, resumenStock);
+        }
+
+        if (idempotencyKey != null && !idempotencyKey.isBlank()
+                && movimientoRepository.existsByIdempotencyKey(idempotencyKey)) {
+            return ResultadoStockResponse.duplicado(
+                    idempotencyKey,
+                    "⚠️ Este mensaje ya fue procesado anteriormente. No se aplicaron cambios duplicados en el stock."
+            );
+        }
+
+        try {
+            SolicitudStockDTO solicitud = extraerSolicitudConIA(mensaje);
+            String resumenMovimiento = transactionTemplate.execute(
+                    status -> aplicarMovimientos(solicitud, idempotencyKey)
+            );
+            return ResultadoStockResponse.procesado(idempotencyKey, resumenMovimiento);
+        } catch (DataIntegrityViolationException ex) {
+            return ResultadoStockResponse.duplicado(
+                    idempotencyKey,
+                    "⚠️ Envío duplicado detectado en simultáneo. Se evitó registrar el movimiento dos veces."
+            );
+        }
+    }
+
+    private String formatearResumenStock(List<Producto> productos) {
+        if (productos == null || productos.isEmpty()) {
+            return "📦 No hay productos registrados en el stock.";
+        }
+        StringBuilder sb = new StringBuilder("📦 *Stock actual:*\n");
+        for (Producto p : productos) {
+            sb.append("- ")
+                    .append(p.getNombre())
+                    .append(": ")
+                    .append(p.getStockActual())
+                    .append(" ")
+                    .append(p.getUnidad())
+                    .append("\n");
+        }
+        return sb.toString().trim();
+    }
+
+    private boolean esConsultaStock(String mensaje) {
+        String normalizado = mensaje.trim().toLowerCase(Locale.ROOT);
+        return normalizado.equals("stock")
+                || normalizado.equals("ver stock")
+                || normalizado.startsWith("consultar stock");
+    }
+
+    private SolicitudStockDTO extraerSolicitudConIA(String mensaje) {
+        List<Producto> productosDisponibles = productoRepository.findAll();
+
+        StringBuilder catalogo = new StringBuilder();
+        if (productosDisponibles == null || productosDisponibles.isEmpty()) {
+            catalogo.append("No hay productos cargados previamente en el catálogo.");
+        } else {
+            for (Producto p : productosDisponibles) {
+                catalogo.append("- nombre=\"")
+                        .append(p.getNombre())
+                        .append("\", unidad=\"")
+                        .append(p.getUnidad())
+                        .append("\", stockActual=")
+                        .append(p.getStockActual())
+                        .append("\n");
+            }
+        }
+
+        String systemPrompt = """
+                Sos un asistente de control de stock para un pañol industrial.
+                Analizá el mensaje en lenguaje natural y devolvé exclusivamente una estructura SolicitudStockDTO.
+
+                Reglas:
+                1. tipoOperacion: ENTRADA (si ingresan/llegan/compran/devuelven materiales), SALIDA (si salen/retiran/entregan/van a obra), o DESCONOCIDO si no está claro.
+                2. Completá producto con el nombre del material, especificacion con marca/medida/modelo si aparece (o null), cantidad con el número entero (o null si falta), y unidad si aparece (o null).
+                3. Si faltan datos clave (como tipo de operación, cantidad, producto o destino/obra) o el mensaje es ambiguo, marcá ambiguo=true, listá los faltantes en faltantes y proponé una pregunta breve en aclaracionSugerida.
+                4. No inventes cantidades ni datos que no estén en el mensaje.
+
+                Catálogo actual:
+                %s
+                """.formatted(catalogo.toString().trim());
+
+        SolicitudStockDTO extraida = chatClient.prompt()
+                .system(systemPrompt)
+                .user(mensaje)
+                .call()
+                .entity(SolicitudStockDTO.class);
+
+        if (extraida == null) {
+            return new SolicitudStockDTO(
+                    SolicitudStockDTO.TipoOperacion.DESCONOCIDO,
+                    null,
+                    null,
+                    null,
+                    true,
+                    List.of("operacion", "items"),
+                    "No pude interpretar el mensaje. ¿Podés indicar si es entrada o salida, qué material y qué cantidad?",
+                    List.of()
+            );
+        }
+
+        return extraida;
+    }
+
+    private String aplicarMovimientos(SolicitudStockDTO solicitud, String idempotencyKey) {
+        if (solicitud == null) {
+            throw new IllegalArgumentException("La solicitud de movimiento no puede ser nula");
+        }
+
+        if (solicitud.ambiguo()
+                || solicitud.tipoOperacion() == null
+                || solicitud.tipoOperacion() == SolicitudStockDTO.TipoOperacion.DESCONOCIDO) {
+            String sugerencia = (solicitud.aclaracionSugerida() != null && !solicitud.aclaracionSugerida().isBlank())
+                    ? solicitud.aclaracionSugerida()
+                    : "Por favor aclarame si es una ENTRADA o SALIDA, los productos, las cantidades y el destino.";
+            return "⚠️ Mensaje ambiguo o incompleto: " + sugerencia;
+        }
+
+        List<ItemMovimientoDTO> items = solicitud.items();
+        if (items == null || items.isEmpty()) {
+            throw new IllegalArgumentException("No se detectaron ítems para registrar el movimiento");
+        }
+
+        List<Producto> catalogo = productoRepository.findAll();
+        boolean esSalida = solicitud.tipoOperacion() == SolicitudStockDTO.TipoOperacion.SALIDA;
+
+        Map<Long, Integer> cantidadesPorProducto = new TreeMap<>();
+        List<String> itemsNoResueltos = new ArrayList<>();
+
+        for (ItemMovimientoDTO item : items) {
+            if (item == null) {
+                continue;
+            }
+            String nombreItem = item.producto() != null ? item.producto().trim() : "";
+            int cantidad = item.cantidad() != null ? item.cantidad() : 0;
+
+            if (nombreItem.isBlank()) {
+                itemsNoResueltos.add("ítem sin nombre");
+                continue;
+            }
+            if (cantidad <= 0) {
+                throw new IllegalArgumentException("La cantidad debe ser mayor a cero para: " + nombreItem);
+            }
+
+            Producto coincidencia = buscarProductoEnCatalogo(catalogo, nombreItem, item.especificacion());
+            if (coincidencia == null || coincidencia.getId() == null) {
+                String desc = item.especificacion() != null && !item.especificacion().isBlank()
+                        ? nombreItem + " (" + item.especificacion().trim() + ")"
+                        : nombreItem;
+                itemsNoResueltos.add(desc + " x" + cantidad);
+                continue;
+            }
+
+            cantidadesPorProducto.merge(coincidencia.getId(), cantidad, Integer::sum);
+        }
+
+        if (!itemsNoResueltos.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "No se encontraron en el catálogo: " + String.join(", ", itemsNoResueltos)
+            );
+        }
+
+        if (cantidadesPorProducto.isEmpty()) {
+            throw new IllegalArgumentException("No hay productos válidos para aplicar en el movimiento");
+        }
+
+        LocalDateTime fechaMovimiento = LocalDateTime.now();
+        TipoMovimiento tipoMovimiento = esSalida ? TipoMovimiento.SALIDA : TipoMovimiento.ENTRADA;
+        StringBuilder detalle = new StringBuilder();
+
+        int totalLineas = cantidadesPorProducto.size();
+        int indice = 0;
+
+        for (Map.Entry<Long, Integer> entry : cantidadesPorProducto.entrySet()) {
+            indice++;
+            Long productoId = entry.getKey();
+            int cantidadTotal = entry.getValue();
+
+            Producto producto = productoRepository.findByIdForUpdate(productoId)
+                    .orElseThrow(() -> new IllegalArgumentException("Producto no encontrado: " + productoId));
+
+            int stockActual = producto.getStockActual() != null ? producto.getStockActual() : 0;
+            if (esSalida && cantidadTotal > stockActual) {
+                throw new IllegalStateException(
+                        "Stock insuficiente para " + producto.getNombre()
+                                + " (disponible: " + stockActual + ", solicitado: " + cantidadTotal + ")"
+                );
+            }
+
+            int nuevoStock = esSalida ? stockActual - cantidadTotal : stockActual + cantidadTotal;
+            producto.setStockActual(nuevoStock);
+            productoRepository.save(producto);
+
+            MovimientoStock movimiento = new MovimientoStock();
+            movimiento.setProducto(producto);
+            movimiento.setTipo(tipoMovimiento);
+            movimiento.setCantidad(cantidadTotal);
+            movimiento.setDestino(solicitud.destino());
+            movimiento.setFecha(fechaMovimiento);
+            movimiento.setResponsable(solicitud.responsable());
+            movimiento.setComprobante(solicitud.comprobante());
+            if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+                String claveFila = (totalLineas == 1)
+                        ? idempotencyKey
+                        : idempotencyKey + "#" + indice;
+                movimiento.setIdempotencyKey(claveFila);
+            }
+
+            movimientoRepository.save(movimiento);
+
+            detalle.append("- ")
+                    .append(producto.getNombre())
+                    .append(": ")
+                    .append(cantidadTotal)
+                    .append(" ")
+                    .append(producto.getUnidad())
+                    .append(" (stock restante: ")
+                    .append(nuevoStock)
+                    .append(")\n");
+        }
+
+        String etiqueta = esSalida ? "SALIDA REGISTRADA" : "ENTRADA REGISTRADA";
+        String destinoTexto = (solicitud.destino() != null && !solicitud.destino().isBlank())
+                ? " - Destino: " + solicitud.destino()
+                : "";
+
+        return etiqueta + destinoTexto + "\n" + detalle.toString().trim();
+    }
+
+    private Producto buscarProductoEnCatalogo(List<Producto> catalogo, String producto, String especificacion) {
+        if (catalogo == null || catalogo.isEmpty()) {
+            return null;
+        }
+        String normProducto = normalizarYBase(producto);
+        String normConEsp = (especificacion != null && !especificacion.isBlank())
+                ? normalizarYBase(producto + " " + especificacion)
+                : normProducto;
+
+        // 1. Coincidencia exacta con especificación
+        for (Producto p : catalogo) {
+            if (p.getNombre() != null && normalizarYBase(p.getNombre()).equals(normConEsp)) {
+                return p;
+            }
+        }
+        // 2. Coincidencia exacta por nombre de producto (normalizado y en singular)
+        for (Producto p : catalogo) {
+            if (p.getNombre() != null && normalizarYBase(p.getNombre()).equals(normProducto)) {
+                return p;
+            }
+        }
+        // 3. Coincidencia parcial (contiene)
+        for (Producto p : catalogo) {
+            if (p.getNombre() != null) {
+                String normCatalogo = normalizarYBase(p.getNombre());
+                if (normCatalogo.contains(normProducto) || normProducto.contains(normCatalogo)
+                        || normCatalogo.contains(normConEsp) || normConEsp.contains(normCatalogo)) {
+                    return p;
+                }
+            }
+        }
+        return null;
+    }
+
+    private String normalizarYBase(String texto) {
+        if (texto == null) {
+            return "";
+        }
+        String sinAcentos = Normalizer.normalize(texto, Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("\\s+", " ")
+                .trim();
+
+        String[] palabras = sinAcentos.split(" ");
+        StringBuilder sb = new StringBuilder();
+        for (String palabra : palabras) {
+            if (palabra.length() > 3 && palabra.endsWith("s")) {
+                palabra = palabra.substring(0, palabra.length() - 1);
+            }
+            if (!sb.isEmpty()) {
+                sb.append(" ");
+            }
+            sb.append(palabra);
+        }
+        return sb.toString();
     }
 }
