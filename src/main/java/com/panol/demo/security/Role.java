@@ -1,4 +1,10 @@
 package com.panol.demo.security;
 
-public class Role {
+public enum Role {
+    OPERATOR,
+    VIEWER;
+
+    public String asAuthority() {
+        return "ROLE_" + this.name();
+    }
 }
