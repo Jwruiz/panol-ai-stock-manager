@@ -5,39 +5,180 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pañol Digital</title>
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="roles.css">
+    <style>
+        /* Estilos mínimos de apoyo para barra de sesión y modal de login */
+        .session-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.9rem;
+        }
+        .login-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.65);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 999;
+        }
+        .login-backdrop.active {
+            display: flex;
+        }
+        .login-card {
+            background: #1e242b;
+            color: #f3f4f6;
+            padding: 20px;
+            border-radius: 10px;
+            width: 100%;
+            max-width: 340px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .login-card input {
+            padding: 8px 10px;
+            border-radius: 6px;
+            border: 1px solid #3b4552;
+            background: #11161c;
+            color: #fff;
+        }
+        .login-card button {
+            padding: 9px 12px;
+            border-radius: 6px;
+            border: none;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        .login-error {
+            color: #f87171;
+            font-size: 0.85rem;
+            min-height: 18px;
+        }
+    </style>
 </head>
 <body>
 
 <div class="app">
     <div class="header">
         <h1>🏗️ Pañol Central</h1>
-        <a href="/api/inventario/excel" class="btn-excel">📥 Bajar Excel</a>
+        <div class="session-bar">
+            <span id="userBadge">Sin sesión</span>
+            <button type="button" id="btnDescargarExcel" class="btn-excel" onclick="descargarExcel()">📥 Bajar Excel</button>
+            <button type="button" id="btnAbrirLogin" onclick="abrirModalLogin()">Iniciar sesión</button>
+            <button type="button" id="btnLogout" onclick="cerrarSesion()" style="display: none;">Salir</button>
+        </div>
     </div>
 
     <div class="chat" id="chat"></div>
 
     <!-- Botones de consulta rápida (táctiles) -->
     <div class="rapidos">
-        <button onclick="rapido('stock')">📦 Ver Stock</button>
-        <button onclick="rapido('Entraron 10 cintas aisladoras 3M')">📥 Ingreso rápido</button>
-        <button onclick="rapido('Salieron 2 llaves térmicas para edificio Cabildo')">📤 Salida a obra</button>
+        <button type="button" onclick="consultarStock()">📦 Ver Stock</button>
+        <button type="button" class="operator-only" data-role-required="OPERATOR" onclick="rapido('Entraron 10 cintas aisladoras 3M')">📥 Ingreso rápido</button>
+        <button type="button" class="operator-only" data-role-required="OPERATOR" onclick="rapido('Salieron 2 llaves térmicas para edificio Cabildo')">📤 Salida a obra</button>
     </div>
 
-    <!-- Barra de escritura -->
-    <div class="input-area">
+    <!-- Barra de escritura (exclusiva de OPERATOR) -->
+    <div class="input-area operator-only" data-role-required="OPERATOR">
         <input type="text" id="msg" placeholder="Escribe un mensaje o consulta..." autocomplete="off">
-        <button class="btn-enviar" onclick="enviar()">➤</button>
+        <button type="button" class="btn-enviar" onclick="enviar()">➤</button>
     </div>
 </div>
 
+<!-- Modal de Login -->
+<div class="login-backdrop" id="loginModal">
+    <form class="login-card" id="loginForm" onsubmit="handleLogin(event)">
+        <h2>Iniciar sesión</h2>
+        <label for="loginUser">Usuario</label>
+        <input type="text" id="loginUser" required autocomplete="username" placeholder="ej. operador o visor">
+
+        <label for="loginPass">Contraseña</label>
+        <input type="password" id="loginPass" required autocomplete="current-password" placeholder="••••••••">
+
+        <div class="login-error" id="loginError"></div>
+        <button type="submit" id="btnSubmitLogin">Ingresar</button>
+    </form>
+</div>
+
+<script type="module" src="auth-client.js"></script>
 <script>
     const chat = document.getElementById('chat');
     const input = document.getElementById('msg');
+    const loginModal = document.getElementById('loginModal');
+    const loginError = document.getElementById('loginError');
+    const userBadge = document.getElementById('userBadge');
+    const btnAbrirLogin = document.getElementById('btnAbrirLogin');
+    const btnLogout = document.getElementById('btnLogout');
 
     // Estado de idempotencia para el envío actual
     let pendingIdempotencyKey = null;
     let lastDraftText = null;
-    let jwtToken = null; // Listo para conectar cuando sumes el login con JWT
+    let jwtToken = sessionStorage.getItem('panol_jwt_token') || null;
+
+    window.setJwtToken = function (token) {
+        jwtToken = token || null;
+    };
+
+    function getActiveToken() {
+        return window.PanolAuth?.getToken?.() || jwtToken;
+    }
+
+    function refrescarCabeceraSesion() {
+        const token = getActiveToken();
+        const role = window.PanolAuth?.getRole?.() || sessionStorage.getItem('panol_user_role');
+        const username = window.PanolAuth?.getUsername?.() || sessionStorage.getItem('panol_user_name');
+
+        if (token && role) {
+            userBadge.textContent = `${username || 'Usuario'} (${role})`;
+            btnAbrirLogin.style.display = 'none';
+            btnLogout.style.display = 'inline-block';
+        } else {
+            userBadge.textContent = 'Sin sesión';
+            btnAbrirLogin.style.display = 'inline-block';
+            btnLogout.style.display = 'none';
+        }
+    }
+
+    function abrirModalLogin(mensaje = '') {
+        loginError.textContent = mensaje;
+        loginModal.classList.add('active');
+        setTimeout(() => document.getElementById('loginUser')?.focus(), 50);
+    }
+
+    function cerrarModalLogin() {
+        loginError.textContent = '';
+        loginModal.classList.remove('active');
+    }
+
+    function cerrarSesion() {
+        window.PanolAuth?.logout?.();
+        refrescarCabeceraSesion();
+        abrirModalLogin('Sesión cerrada.');
+    }
+
+    async function handleLogin(event) {
+        event.preventDefault();
+        loginError.textContent = '';
+
+        const username = document.getElementById('loginUser').value.trim();
+        const password = document.getElementById('loginPass').value;
+        const btnSubmit = document.getElementById('btnSubmitLogin');
+        btnSubmit.disabled = true;
+
+        try {
+            const session = await window.PanolAuth.login(username, password);
+            document.getElementById('loginPass').value = '';
+            cerrarModalLogin();
+            refrescarCabeceraSesion();
+            agregar(`✅ Sesión iniciada como *${session.username}* (${session.role || 'autenticado'}).`, 'bot');
+        } catch (err) {
+            loginError.textContent = err.message || 'No se pudo iniciar sesión.';
+        } finally {
+            btnSubmit.disabled = false;
+        }
+    }
 
     function getIdempotencyKey(texto) {
         if (!pendingIdempotencyKey || lastDraftText !== texto) {
@@ -54,15 +195,16 @@
         lastDraftText = null;
     }
 
-    // Enviar mensaje al presionar Enter
-    input.addEventListener('keypress', function (e) {
-        if (e.key === 'Enter') enviar();
-    });
+    if (input) {
+        input.addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') enviar();
+        });
+    }
 
     function agregar(texto, tipo) {
         const div = document.createElement('div');
         div.className = 'msg ' + tipo;
-        div.innerHTML = texto
+        div.innerHTML = (texto || '')
             .replace(/\n/g, '<br>')
             .replace(/\*(.*?)\*/g, '<b>$1</b>');
         chat.appendChild(div);
@@ -70,7 +212,7 @@
     }
 
     function rapido(texto) {
-        input.value = texto;
+        if (input) input.value = texto;
         enviar();
     }
 
@@ -93,33 +235,92 @@
         return rawText;
     }
 
+    async function consultarStock() {
+        if (!getActiveToken()) {
+            abrirModalLogin('Inicia sesión para consultar el stock.');
+            return;
+        }
+
+        agregar('stock', 'user');
+
+        try {
+            const res = await window.PanolAuth.apiFetch('/api/stock', { method: 'GET' });
+            if (res.status === 401) return;
+
+            if (!res.ok) {
+                agregar(await extraerMensajeError(res), 'bot');
+                return;
+            }
+
+            const items = await res.json();
+            if (!Array.isArray(items) || items.length === 0) {
+                agregar('📦 No hay productos cargados en el stock.', 'bot');
+                return;
+            }
+
+            const lineas = items.map((p) => {
+                const unidad = p.unidad ? ` ${p.unidad}` : '';
+                return `• *${p.nombre}*: ${p.stockActual}${unidad}`;
+            });
+            agregar(`📦 *Stock actual:*\n${lineas.join('\n')}`, 'bot');
+        } catch (err) {
+            agregar('⚠️ Error de conexión al consultar el stock.', 'bot');
+        }
+    }
+
+    async function descargarExcel() {
+        if (!getActiveToken()) {
+            abrirModalLogin('Inicia sesión para descargar el Excel.');
+            return;
+        }
+
+        try {
+            const res = await window.PanolAuth.apiFetch('/api/inventario/excel', { method: 'GET' });
+            if (res.status === 401) return;
+
+            if (!res.ok) {
+                agregar(await extraerMensajeError(res), 'bot');
+                return;
+            }
+
+            const blob = await res.blob();
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'inventario_panol.xlsx';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(url);
+        } catch (err) {
+            agregar('⚠️ Error al descargar el archivo Excel.', 'bot');
+        }
+    }
+
     async function enviar() {
-        const texto = input.value.trim();
+        const texto = input ? input.value.trim() : '';
         if (!texto) return;
+
+        if (!getActiveToken()) {
+            abrirModalLogin('Inicia sesión para enviar mensajes al Pañol.');
+            return;
+        }
 
         const idempotencyKey = getIdempotencyKey(texto);
         agregar(texto, 'user');
-        input.value = '';
+        if (input) input.value = '';
 
         try {
-            const headers = {
-                'Content-Type': 'application/json',
-                'Idempotency-Key': idempotencyKey
-            };
-
-            if (jwtToken) {
-                headers['Authorization'] = `Bearer ${jwtToken}`;
-            }
-
-            const res = await fetch('/api/chat', {
+            const res = await window.PanolAuth.apiFetch('/api/chat', {
                 method: 'POST',
-                headers,
+                headers: { 'Idempotency-Key': idempotencyKey },
                 body: JSON.stringify({ mensaje: texto })
             });
 
+            if (res.status === 401) return;
+
             if (!res.ok) {
-                const mensajeError = await extraerMensajeError(res);
-                agregar(mensajeError, 'bot');
+                agregar(await extraerMensajeError(res), 'bot');
                 return;
             }
 
@@ -130,6 +331,23 @@
             agregar('⚠️ Error de conexión al enviar. Si reintentás con el mismo texto, se usará la misma clave de idempotencia.', 'bot');
         }
     }
+
+    document.addEventListener('panol:session-changed', () => {
+        refrescarCabeceraSesion();
+    });
+
+    document.addEventListener('panol:unauthorized', () => {
+        refrescarCabeceraSesion();
+        abrirModalLogin('Sesión expirada o no válida. Inicia sesión nuevamente.');
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+        window.PanolAuth?.applyRolePermissions?.();
+        refrescarCabeceraSesion();
+        if (!getActiveToken()) {
+            abrirModalLogin();
+        }
+    });
 </script>
 
 </body>
