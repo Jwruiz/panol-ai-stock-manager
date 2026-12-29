@@ -1,0 +1,65 @@
+/* roles.css — control visual de permisos por rol (OPERATOR vs. VIEWER) en Pañol Central */
+
+/* Ocultar elementos exclusivos de escritura cuando el usuario es VIEWER o no está autenticado */
+body[data-role="VIEWER"] [data-role-required="OPERATOR"],
+body[data-role="VIEWER"] .operator-only,
+body[data-role="ANONYMOUS"] [data-role-required="OPERATOR"],
+body[data-role="ANONYMOUS"] .operator-only,
+body:not([data-role]) [data-role-required="OPERATOR"],
+body:not([data-role]) .operator-only {
+    display: none !important;
+}
+
+/* Si prefieres mostrar un botón/control bloqueado en vez de ocultarlo por completo,
+   usa la clase .role-locked */
+body[data-role="VIEWER"] .role-locked,
+body[data-role="ANONYMOUS"] .role-locked,
+body:not([data-role]) .role-locked {
+    opacity: 0.5;
+    pointer-events: none;
+    cursor: not-allowed;
+    user-select: none;
+}
+
+/* Badge discreto para indicar el rol activo o modo solo lectura */
+.role-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    border: 1px solid currentColor;
+}
+
+.role-badge[data-role="OPERATOR"] {
+    color: #16a34a;
+    background-color: rgba(22, 163, 74, 0.12);
+}
+
+.role-badge[data-role="VIEWER"] {
+    color: #d97706;
+    background-color: rgba(217, 119, 6, 0.12);
+}
+
+.role-badge[data-role="ANONYMOUS"] {
+    color: #6b7280;
+    background-color: rgba(107, 114, 128, 0.12);
+}
+
+/* Banner de aviso para mensajes de 401 / 403 / sesión o sin permisos */
+.auth-notice {
+    margin: 0.75rem 0;
+    padding: 0.65rem 0.85rem;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    border-left: 4px solid #d97706;
+    background-color: rgba(217, 119, 6, 0.1);
+}
+
+.auth-notice--error {
+    border-left-color: #dc2626;
+    background-color: rgba(220, 38, 38, 0.12);
+}

@@ -48,13 +48,35 @@ public class PanolService {
             throw new IllegalArgumentException("El movimiento debe contener al menos una línea");
         }
 
+        boolean esSalida = comando.tipoOperacion() == MovimientoStockCommand.TipoOperacionConfirmada.SALIDA;
+
+        if (esSalida) {
+            boolean faltaSupervisor = comando.responsable() == null || comando.responsable().isBlank();
+            boolean faltaObraDestino = comando.destino() == null || comando.destino().isBlank();
+
+            if (faltaSupervisor && faltaObraDestino) {
+                throw new IllegalArgumentException(
+                        "Para registrar una SALIDA faltan el nombre del supervisor y la obra destino."
+                );
+            }
+            if (faltaSupervisor) {
+                throw new IllegalArgumentException(
+                        "Para registrar una SALIDA falta indicar el nombre del supervisor."
+                );
+            }
+            if (faltaObraDestino) {
+                throw new IllegalArgumentException(
+                        "Para registrar una SALIDA falta indicar la obra destino."
+                );
+            }
+        }
+
         // Consolidar cantidades por productoId manteniendo orden ascendente de ID para evitar deadlocks
         Map<Long, Integer> cantidadesPorProducto = new TreeMap<>();
         for (MovimientoStockCommand.LineaMovimientoConfirmada linea : comando.lineas()) {
             cantidadesPorProducto.merge(linea.productoId(), linea.cantidad(), Integer::sum);
         }
 
-        boolean esSalida = comando.tipoOperacion() == MovimientoStockCommand.TipoOperacionConfirmada.SALIDA;
         StringBuilder detalle = new StringBuilder();
 
         for (Map.Entry<Long, Integer> entry : cantidadesPorProducto.entrySet()) {
@@ -91,8 +113,11 @@ public class PanolService {
         String destinoTexto = (comando.destino() != null && !comando.destino().isBlank())
                 ? " - Destino: " + comando.destino()
                 : "";
+        String supervisorTexto = (esSalida && comando.responsable() != null && !comando.responsable().isBlank())
+                ? " - Supervisor: " + comando.responsable()
+                : "";
 
-        return etiquetaOperacion + destinoTexto + "\n" + detalle.toString().trim();
+        return etiquetaOperacion + destinoTexto + supervisorTexto + "\n" + detalle.toString().trim();
     }
 
     public List<Producto> obtenerStockActual() {
@@ -123,6 +148,14 @@ public class PanolService {
             return ResultadoStockResponse.duplicado(
                     idempotencyKey,
                     "⚠️ Envío duplicado detectado en simultáneo. Se evitó registrar el movimiento dos veces."
+            );
+        } catch (RuntimeException ex) {
+            return ResultadoStockResponse.procesado(
+                    idempotencyKey,
+                    "⚠️ No se pudo interpretar o completar la operación: "
+                            + (ex.getMessage() != null && !ex.getMessage().isBlank()
+                            ? ex.getMessage()
+                            : "verificá que el mensaje sea claro y completo.")
             );
         }
     }
@@ -156,28 +189,23 @@ public class PanolService {
 
         StringBuilder catalogo = new StringBuilder();
         if (productosDisponibles == null || productosDisponibles.isEmpty()) {
-            catalogo.append("No hay productos cargados previamente en el catálogo.");
+            catalogo.append("Sin productos cargados previamente.");
         } else {
             for (Producto p : productosDisponibles) {
-                catalogo.append("- nombre=\"")
-                        .append(p.getNombre())
-                        .append("\", unidad=\"")
-                        .append(p.getUnidad())
-                        .append("\", stockActual=")
-                        .append(p.getStockActual())
-                        .append("\n");
+                catalogo.append("- ").append(p.getNombre()).append("\n");
             }
         }
 
         String systemPrompt = """
-                Sos un asistente de control de stock para un pañol industrial.
-                Analizá el mensaje en lenguaje natural y devolvé exclusivamente una estructura SolicitudStockDTO.
+                Sos un extractor de movimientos de stock para un pañol industrial.
+                Devolvé ÚNICAMENTE un JSON válido y completo para SolicitudStockDTO (cerrá siempre todas las llaves).
 
                 Reglas:
-                1. tipoOperacion: ENTRADA (si ingresan/llegan/compran/devuelven materiales), SALIDA (si salen/retiran/entregan/van a obra), o DESCONOCIDO si no está claro.
-                2. Completá producto con el nombre del material, especificacion con marca/medida/modelo si aparece (o null), cantidad con el número entero (o null si falta), y unidad si aparece (o null).
-                3. Si faltan datos clave (como tipo de operación, cantidad, producto o destino/obra) o el mensaje es ambiguo, marcá ambiguo=true, listá los faltantes en faltantes y proponé una pregunta breve en aclaracionSugerida.
+                1. tipoOperacion: ENTRADA, SALIDA o DESCONOCIDO (si no está claro).
+                2. cantidad: número entero si aparece en el texto (ej: "salio 1 atornilladora" -> 1; "2 llaves" -> 2). Si falta cantidad, poné null, ambiguo=true y "cantidad" en faltantes.
+                3. Si faltan datos clave (como tipo de operación, cantidad o producto) o el mensaje es ambiguo, marcá ambiguo=true, listá los faltantes en faltantes y proponé una pregunta breve en aclaracionSugerida.
                 4. No inventes cantidades ni datos que no estén en el mensaje.
+                5. Si tipoOperacion es SALIDA, son obligatorios tanto responsable (supervisor) como destino (obra destino). Si falta alguno de los dos, dejalo en null (NO inventes nombres ni obras), marcá ambiguo=true e incluí "supervisor" o "obra destino" en faltantes.
 
                 Catálogo actual:
                 %s
@@ -219,13 +247,34 @@ public class PanolService {
             return "⚠️ Mensaje ambiguo o incompleto: " + sugerencia;
         }
 
+        boolean esSalida = solicitud.tipoOperacion() == SolicitudStockDTO.TipoOperacion.SALIDA;
+        if (esSalida) {
+            boolean faltaSupervisor = solicitud.responsable() == null || solicitud.responsable().isBlank();
+            boolean faltaObraDestino = solicitud.destino() == null || solicitud.destino().isBlank();
+
+            if (faltaSupervisor && faltaObraDestino) {
+                throw new IllegalArgumentException(
+                        "Para registrar una SALIDA faltan el nombre del supervisor y la obra destino."
+                );
+            }
+            if (faltaSupervisor) {
+                throw new IllegalArgumentException(
+                        "Para registrar una SALIDA falta indicar el nombre del supervisor."
+                );
+            }
+            if (faltaObraDestino) {
+                throw new IllegalArgumentException(
+                        "Para registrar una SALIDA falta indicar la obra destino."
+                );
+            }
+        }
+
         List<ItemMovimientoDTO> items = solicitud.items();
         if (items == null || items.isEmpty()) {
             throw new IllegalArgumentException("No se detectaron ítems para registrar el movimiento");
         }
 
         List<Producto> catalogo = productoRepository.findAll();
-        boolean esSalida = solicitud.tipoOperacion() == SolicitudStockDTO.TipoOperacion.SALIDA;
 
         Map<Long, Integer> cantidadesPorProducto = new TreeMap<>();
         List<String> itemsNoResueltos = new ArrayList<>();
@@ -235,15 +284,24 @@ public class PanolService {
                 continue;
             }
             String nombreItem = item.producto() != null ? item.producto().trim() : "";
-            int cantidad = item.cantidad() != null ? item.cantidad() : 0;
+            Integer cantidadObj = item.cantidad();
 
             if (nombreItem.isBlank()) {
                 itemsNoResueltos.add("ítem sin nombre");
                 continue;
             }
-            if (cantidad <= 0) {
-                throw new IllegalArgumentException("La cantidad debe ser mayor a cero para: " + nombreItem);
+            if (cantidadObj == null) {
+                throw new IllegalArgumentException(
+                        "No pude detectar la cantidad para: " + nombreItem
+                                + ". Indicá cuántas unidades querés registrar."
+                );
             }
+            if (cantidadObj <= 0) {
+                throw new IllegalArgumentException(
+                        "La cantidad debe ser mayor a cero para: " + nombreItem
+                );
+            }
+            int cantidad = cantidadObj;
 
             Producto coincidencia = buscarProductoEnCatalogo(catalogo, nombreItem, item.especificacion());
             if (coincidencia == null || coincidencia.getId() == null) {
@@ -326,8 +384,11 @@ public class PanolService {
         String destinoTexto = (solicitud.destino() != null && !solicitud.destino().isBlank())
                 ? " - Destino: " + solicitud.destino()
                 : "";
+        String supervisorTexto = (esSalida && solicitud.responsable() != null && !solicitud.responsable().isBlank())
+                ? " - Supervisor: " + solicitud.responsable()
+                : "";
 
-        return etiqueta + destinoTexto + "\n" + detalle.toString().trim();
+        return etiqueta + destinoTexto + supervisorTexto + "\n" + detalle.toString().trim();
     }
 
     private Producto buscarProductoEnCatalogo(List<Producto> catalogo, String producto, String especificacion) {

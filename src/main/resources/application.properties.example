@@ -14,5 +14,8 @@ spring.ai.ollama.base-url=http://localhost:11434
 spring.ai.ollama.chat.options.model=llama3.2
 spring.ai.ollama.chat.options.temperature=0.1
 
+# Proporcionar una clave unica mediante la variable de entorno APP_JWT_SECRET.
+app.jwt.secret=${APP_JWT_SECRET}
+
 # Direccion publica de ngrok para WhatsApp
 app.public.url=https://ngrok-free.dev
