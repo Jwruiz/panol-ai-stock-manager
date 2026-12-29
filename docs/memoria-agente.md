@@ -1,9 +1,9 @@
 # Memoria del proyecto — Pañol Central (`panol-ai-stock-manager`)
 
 ## Estado actual
-- `feat/herramientas` está actualizada localmente desde `develop` hasta `487f518`, que integra JWT y las mejoras de respuestas, idempotencia y concurrencia. No se hizo push.
-- La base de código heredada incluye autenticación JWT con roles `OPERATOR` y `VIEWER`; esta rama todavía no implementa el seguimiento de herramientas ni los remitos.
-- La suite de 10 pruebas pasó en el commit base de `develop` con PostgreSQL 16 de prueba y `APP_JWT_SECRET` temporal; aquí solo se actualiza documentación.
+- Esta rama hereda la integración de `develop` en `487f518`: JWT, roles `OPERATOR`/`VIEWER`, respuestas claras, idempotencia y concurrencia.
+- La rama está dedicada al seguimiento de herramientas, aún no implementado; los remitos siguen como trabajo futuro.
+- La suite de 10 pruebas pasó en el commit base `487f518` de `develop`, con PostgreSQL 16 de prueba y `APP_JWT_SECRET` temporal.
 
 ## Hitos previos en `develop`
 - `8b961f0`: mensajes claros de faltantes/ambigüedades en el chat y ajustes del frontend.
@@ -16,10 +16,17 @@
 ## Funcionalidad integrada
 - **Respuestas claras:** errores de validación y estado (`400` / `409`) informan el motivo al chat; el frontend muestra el detalle en vez de un error HTTP genérico.
 - **Idempotencia y concurrencia:** claves idempotentes evitan duplicar movimientos; los productos se bloquean por ID y las líneas se ordenan para reducir el riesgo de *deadlocks*.
-- **Validación de ingresos:** se requiere nombre del supervisor y obra destino cuando falta esa información, antes de persistir el movimiento.
+- **Validación de salidas:** `SALIDA` requiere supervisor (`responsable`) y obra destino (`destino`); `ENTRADA` no se bloquea si faltan esos datos.
+- **Validación de cantidades:** la cantidad faltante se informa explícitamente y los valores menores o iguales a cero se rechazan.
+- **Resguardo ante fallos de Ollama:** errores de conversión o JSON truncado se manejan con un mensaje controlado.
 - **Seguridad:** autenticación stateless con JWT; roles `OPERATOR` y `VIEWER`; `SecurityConfig` restringe las rutas de escritura al operador. `AuthController` autentica contra usuarios configurados externamente.
 - **Configuración obligatoria:** `app.jwt.secret` debe proporcionarse mediante `APP_JWT_SECRET`; no se guarda una clave real en el repositorio. Los usuarios/contraseñas de operador y visor también deben configurarse fuera de Git.
-- Remitos y seguimiento de herramientas siguen siendo trabajo futuro; todavía no son funcionalidades implementadas en estas referencias.
+- Las pruebas unitarias de servicio cubren idempotencia, orden de bloqueo (`findByIdForUpdate`), consolidación, concurrencia y `ChatClient` simulado.
+
+## Alcance de herramientas
+- Registrar retiros con fecha, obra/destino y supervisor/responsable, diferenciándolos de los movimientos de materiales consumibles.
+- Soportar devoluciones/reingresos y consultas del estado actual por obra o supervisor.
+- Mantener consistencia transaccional e idempotencia; aplicar permisos de acuerdo con los roles.
 
 ## Pruebas ejecutadas (2026-12-29)
 - Suite completa en `develop` antes de integrar JWT: 6 pruebas, todas aprobadas.
