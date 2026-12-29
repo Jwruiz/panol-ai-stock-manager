@@ -1,35 +1,61 @@
-# 🛠️ Control de Stock Industrial por WhatsApp + IA Local (From Business to Code)
+# Control de stock de pañol
 
-Sistema backend diseñado para eliminar la fricción operativa en pañoles y depósitos de PyMEs industriales. Permite registrar entradas, salidas y seguimiento de herramientas mediante mensajes en lenguaje natural (simulando un webhook de WhatsApp), procesados localmente con Inteligencia Artificial sin costos de APIs externas.
+MVP para registrar entradas y salidas de materiales en un pañol. Un chat web y endpoints HTTP reciben mensajes en lenguaje natural; Spring AI y Ollama interpretan la operación, y la aplicación actualiza el inventario y guarda los movimientos en PostgreSQL. También permite consultar el stock y descargar un reporte Excel.
 
-## 🚀 Arquitectura y Stack Tecnológico
-* **Lenguaje & Framework:** Java (JDK 21 / JDK 27) / Spring Boot + Spring Security (JWT y roles)
-* **Inteligencia Artificial:** Spring AI + Ollama (`llama3.2` ejecutado 100% local en CPU/RAM)
-* **Base de Datos:** PostgreSQL 16
-* **Infraestructura:** Docker & Docker Compose
-* **Pruebas:** JUnit 5/6 + Mockito
+## Alcance y tecnologías
 
-## ⚙️ Flujo de Funcionamiento
-1. **Recepción (`POST /api/webhook/whatsapp`):** Recibe el mensaje libre del operador en lenguaje natural (ej: *"Che, salieron 2 amoladoras Bosch para obra Cabildo, supervisor C. Reyes"* o *"Ingresaron 10 m de cinta aisladora"*).
-2. **Extracción Estructurada:** Spring AI utiliza *Structured Outputs* para mapear el texto libre directamente a un `Java Record` (`SolicitudStockDTO`), validando campos obligatorios (`supervisor` y `obra destino` en `SALIDA`) y cantidades faltantes.
-3. **Persistencia, Idempotencia y Rollback (`@Transactional`):** Actualiza el inventario en PostgreSQL bloqueando filas por ID ordenado (`findByIdForUpdate`) para evitar condiciones de carrera y respeta claves de idempotencia ante reenvíos. Si algún ítem solicitado supera el stock disponible, la transacción realiza un **rollback automático** evitando inconsistencias.
-4. **Seguimiento de Herramientas (rama actual):** Enfocado en registrar retiros y devoluciones de herramientas con fecha de retiro, obra y supervisor responsable.
-5. **Consulta (`GET /api/stock`):** Devuelve el estado actualizado del inventario en tiempo real.
+- Java 17 y Spring Boot.
+- Spring AI con Ollama; el modelo configurado en el ejemplo es `llama3.2`.
+- PostgreSQL para productos y movimientos.
+- Interfaz web servida por la aplicación, API de chat e inventario, e informe Excel.
 
-## 🐳 Cómo levantar el entorno local
+El MVP de `main` no incluye autenticación JWT ni roles, remitos o seguimiento de herramientas.
 
-### 1. Levantar Ollama y descargar el modelo
-```bash
-docker run -d -v ollama:/root/.ollama -p 11434:11434 --name ollama ollama/ollama
-docker exec ollama ollama pull llama3.2
+La evolución y las decisiones se documentan en `docs/memoria-agente.md` dentro de cada rama. `feat/jwt-auth` parte de `develop`; las ramas de herramientas y remitos continúan desde JWT. JWT no se integró en `develop` y estas funcionalidades no forman parte de `main`. Este README describe únicamente el MVP de `main`.
 
-docker run -d --name panol-postgres -e POSTGRES_DB=panol_db -e POSTGRES_USER=admin -e POSTGRES_PASSWORD=admin -p 5433:5432 postgres:16-alpine
+## Requisitos
 
-./mvnw test
-./mvnw spring-boot:run
+- JDK 17.
+- PostgreSQL accesible desde la aplicación.
+- Ollama instalado y en ejecución, con el modelo `llama3.2` disponible.
 
-curl -X POST http://localhost:8080/api/webhook/whatsapp \
-  -H "Content-Type: application/json" \
-  -d '{"mensaje": "Che, salieron 2 amoladoras Bosch para obra Cabildo, supervisor C. Reyes"}'
+Se incluye el wrapper de Maven (`mvnw.cmd`), por lo que no hace falta instalar Maven por separado.
 
-  curl http://localhost:8080/api/stock
+## Configuración y ejecución
+
+1. Copiá la configuración de ejemplo y ajustá la conexión a PostgreSQL y Ollama para que coincidan con los servicios de tu entorno:
+
+   ```powershell
+   Copy-Item src\main\resources\application.properties.example src\main\resources\application.properties
+   ```
+
+   Revisá `spring.datasource.*` y `spring.ai.ollama.*` en `application.properties.example`. La base de datos debe existir; el repositorio no incluye una configuración de Docker Compose para levantarla.
+
+   Usá los valores del archivo de ejemplo solo como referencia: configurá los datos de tu entorno y no subas credenciales reales al repositorio.
+
+2. Instalá/iniciá Ollama y descargá el modelo indicado en la configuración:
+
+   ```powershell
+   ollama pull llama3.2
+   ```
+
+3. Desde la raíz del repositorio, iniciá la aplicación:
+
+   ```powershell
+   .\mvnw.cmd spring-boot:run
+   ```
+
+## Uso
+
+- Interfaz web: <http://localhost:8080>
+- `POST /api/chat` y `POST /api/webhook/whatsapp`: procesan un mensaje JSON con la propiedad `mensaje`.
+- `GET /api/stock`: devuelve los productos y el stock actual.
+- `GET /api/inventario/excel`: descarga el reporte de stock y movimientos.
+
+Ejemplo en PowerShell:
+
+```powershell
+$body = '{"mensaje":"Ingreso de 10 cintas aisladoras"}'
+curl.exe -X POST http://localhost:8080/api/chat -H "Content-Type: application/json" -d $body
+curl.exe http://localhost:8080/api/stock
+```
