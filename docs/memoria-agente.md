@@ -4,7 +4,6 @@
 - `main` conserva el MVP sin autenticación JWT, roles, remitos ni seguimiento de herramientas.
 - `develop` integra las mejoras de respuestas amigables, idempotencia y concurrencia, además de la rama `feat/jwt-auth`.
 - `feat/jwt-auth` se creó desde `develop` en `f2e443f`. Las ramas remotas `feat/herramientas` y `feat/remitos` estaban en `4b25f5f`; ambas ramas locales se actualizaron a `487f518` y sus memorias se ajustaron después.
-- La integración y las actualizaciones de ramas son locales; no se hizo push a `origin`.
 
 ## Hitos previos en `develop`
 - `8b961f0`: mensajes claros de faltantes/ambigüedades en el chat y ajustes del frontend.
@@ -17,7 +16,7 @@
 ## Funcionalidad integrada
 - **Respuestas claras:** errores de validación y estado (`400` / `409`) informan el motivo al chat; el frontend muestra el detalle en vez de un error HTTP genérico.
 - **Idempotencia y concurrencia:** claves idempotentes evitan duplicar movimientos; los productos se bloquean por ID y las líneas se ordenan para reducir el riesgo de *deadlocks*.
-- **Validación de ingresos:** se requiere nombre del supervisor y obra destino cuando falta esa información, antes de persistir el movimiento.
+- **Validación de salidas:** `SALIDA` requiere supervisor (`responsable`) y obra destino (`destino`); `ENTRADA` no se bloquea si faltan esos datos.
 - **Seguridad:** autenticación stateless con JWT; roles `OPERATOR` y `VIEWER`; `SecurityConfig` restringe las rutas de escritura al operador. `AuthController` autentica contra usuarios configurados externamente.
 - **Configuración obligatoria:** `app.jwt.secret` debe proporcionarse mediante `APP_JWT_SECRET`; no se guarda una clave real en el repositorio. Los usuarios/contraseñas de operador y visor también deben configurarse fuera de Git.
 - Remitos y seguimiento de herramientas siguen siendo trabajo futuro; todavía no son funcionalidades implementadas en estas referencias.
