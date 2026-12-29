@@ -3,8 +3,8 @@
 ## Estado actual
 - `main` conserva el MVP sin autenticación JWT, roles, remitos ni seguimiento de herramientas.
 - `develop` integra las mejoras de respuestas amigables, idempotencia y concurrencia, además de la rama `feat/jwt-auth`.
-- `feat/jwt-auth` se creó desde `develop` en `f2e443f`. Las ramas `feat/herramientas` y `feat/remitos` se iniciaron desde el mismo estado de JWT para continuar la evolución.
-- Esta integración se realizó localmente en `develop`; todavía no se publicó en `origin/develop`.
+- `feat/jwt-auth` se creó desde `develop` en `f2e443f`. Las ramas remotas `feat/herramientas` y `feat/remitos` estaban en `4b25f5f`; ambas ramas locales se actualizaron a `487f518` y sus memorias se ajustaron después.
+- La integración y las actualizaciones de ramas son locales; no se hizo push a `origin`.
 
 ## Hitos previos en `develop`
 - `8b961f0`: mensajes claros de faltantes/ambigüedades en el chat y ajustes del frontend.
@@ -36,4 +36,5 @@
 
 ## Siguientes pasos
 1. Agregar pruebas automatizadas de login y autorización `OPERATOR`/`VIEWER`, además de pruebas de integración que ejerciten bloqueos reales si se necesita validar concurrencia de PostgreSQL.
-2. Actualizar las ramas de herramientas y remitos desde el `develop` integrado antes de implementar cada flujo; documentar en la memoria de cada rama lo realmente desarrollado, las pruebas ejecutadas y el siguiente paso.
+2. Implementar y probar el seguimiento de herramientas en `feat/herramientas`; luego compartir ese trabajo con `feat/remitos`.
+3. Implementar el flujo de remitos de forma atómica y documentar el comportamiento y las pruebas en cada rama.
