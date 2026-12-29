@@ -1,7 +1,7 @@
 # Memoria del proyecto — Pañol Central (`panol-ai-stock-manager`)
 
 ## Estado actual
-- `feat/remitos` está actualizada localmente desde `develop` hasta `487f518`, que integra JWT y las mejoras de respuestas, idempotencia y concurrencia. No se hizo push.
+- `feat/remitos` parte de la integración de `develop` en `487f518`, que incluye JWT y las mejoras de respuestas, idempotencia y concurrencia.
 - La base heredada incluye autenticación JWT con roles `OPERATOR` y `VIEWER`; esta rama todavía no implementa remitos ni seguimiento de herramientas.
 - La suite de 10 pruebas pasó en el commit base de `develop` con PostgreSQL 16 de prueba y `APP_JWT_SECRET` temporal; aquí solo se actualiza documentación.
 
@@ -16,7 +16,7 @@
 ## Funcionalidad integrada
 - **Respuestas claras:** errores de validación y estado (`400` / `409`) informan el motivo al chat; el frontend muestra el detalle en vez de un error HTTP genérico.
 - **Idempotencia y concurrencia:** claves idempotentes evitan duplicar movimientos; los productos se bloquean por ID y las líneas se ordenan para reducir el riesgo de *deadlocks*.
-- **Validación de ingresos:** se requiere nombre del supervisor y obra destino cuando falta esa información, antes de persistir el movimiento.
+- **Validación de salidas:** `SALIDA` requiere supervisor (`responsable`) y obra destino (`destino`); `ENTRADA` no se bloquea si faltan esos datos.
 - **Seguridad:** autenticación stateless con JWT; roles `OPERATOR` y `VIEWER`; `SecurityConfig` restringe las rutas de escritura al operador. `AuthController` autentica contra usuarios configurados externamente.
 - **Configuración obligatoria:** `app.jwt.secret` debe proporcionarse mediante `APP_JWT_SECRET`; no se guarda una clave real en el repositorio. Los usuarios/contraseñas de operador y visor también deben configurarse fuera de Git.
 - Remitos y seguimiento de herramientas siguen siendo trabajo futuro; todavía no son funcionalidades implementadas en estas referencias.
