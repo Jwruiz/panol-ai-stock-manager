@@ -1,10 +1,9 @@
 # Memoria del proyecto — Pañol Central (`panol-ai-stock-manager`)
 
 ## Estado actual
-- `main` conserva el MVP sin autenticación JWT, roles, remitos ni seguimiento de herramientas.
-- `develop` integra las mejoras de respuestas amigables, idempotencia y concurrencia, además de la rama `feat/jwt-auth`.
-- `feat/jwt-auth` se creó desde `develop` en `f2e443f`. Las ramas `feat/herramientas` y `feat/remitos` se iniciaron desde el mismo estado de JWT para continuar la evolución.
-- Esta integración se realizó localmente en `develop`; todavía no se publicó en `origin/develop`.
+- `feat/remitos` está actualizada localmente desde `develop` hasta `487f518`, que integra JWT y las mejoras de respuestas, idempotencia y concurrencia. No se hizo push.
+- La base heredada incluye autenticación JWT con roles `OPERATOR` y `VIEWER`; esta rama todavía no implementa remitos ni seguimiento de herramientas.
+- La suite de 10 pruebas pasó en el commit base de `develop` con PostgreSQL 16 de prueba y `APP_JWT_SECRET` temporal; aquí solo se actualiza documentación.
 
 ## Hitos previos en `develop`
 - `8b961f0`: mensajes claros de faltantes/ambigüedades en el chat y ajustes del frontend.
@@ -35,5 +34,6 @@
 - Para JWT, `APP_JWT_SECRET` se generó temporalmente en esa misma sesión; nunca se guardó ni se publicó.
 
 ## Siguientes pasos
-1. Agregar pruebas automatizadas de login y autorización `OPERATOR`/`VIEWER`, además de pruebas de integración que ejerciten bloqueos reales si se necesita validar concurrencia de PostgreSQL.
-2. Actualizar las ramas de herramientas y remitos desde el `develop` integrado antes de implementar cada flujo; documentar en la memoria de cada rama lo realmente desarrollado, las pruebas ejecutadas y el siguiente paso.
+1. Cuando el flujo de herramientas esté desarrollado, integrarlo en esta rama para mantener la secuencia acordada.
+2. Implementar la asociación de entradas/salidas con remitos y su completado atómico, respetando idempotencia, bloqueos por producto y permisos de los roles.
+3. Agregar pruebas de validación, autorización, persistencia y concurrencia; registrar resultados y decisiones en esta memoria.
