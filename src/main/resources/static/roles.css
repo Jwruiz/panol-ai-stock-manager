@@ -49,6 +49,19 @@ body:not([data-role]) .role-locked {
     background-color: rgba(107, 114, 128, 0.12);
 }
 
+.btn-tools {
+    color: #e9edef;
+    text-decoration: none;
+    border: 1px solid #00a884;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 0.9rem;
+}
+
+.btn-tools:hover {
+    background-color: rgba(0, 168, 132, 0.12);
+}
+
 /* Banner de aviso para mensajes de 401 / 403 / sesión o sin permisos */
 .auth-notice {
     margin: 0.75rem 0;

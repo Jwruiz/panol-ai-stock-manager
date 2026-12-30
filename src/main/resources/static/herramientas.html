@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Herramientas | Pañol Central</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="roles.css">
+    <link rel="stylesheet" href="herramientas.css">
+</head>
+<body class="tools-page">
+<main class="tools-app">
+    <header class="tools-header">
+        <div>
+            <p class="eyebrow">Pañol Central</p>
+            <h1>Seguimiento de herramientas</h1>
+        </div>
+        <nav>
+            <span id="sessionLabel">Sin sesión</span>
+            <a href="/">Volver al chat</a>
+            <button type="button" id="logoutButton" hidden>Cerrar sesión</button>
+        </nav>
+    </header>
+
+    <p id="authNotice" class="notice" hidden>
+        Inicia sesión desde el chat para consultar o gestionar herramientas.
+        <a href="/">Ir al inicio de sesión</a>
+    </p>
+    <p id="pageMessage" class="notice" role="status" aria-live="polite" hidden></p>
+
+    <section class="panel operator-only" data-role-required="OPERATOR">
+        <h2>Registrar activo</h2>
+        <form id="createToolForm" class="form-grid">
+            <label>Número de control interno
+                <input name="codigoControl" maxlength="64" required>
+            </label>
+            <label>Descripción
+                <input name="descripcion" maxlength="160" required>
+            </label>
+            <label>Marca
+                <input name="marca" maxlength="120" required>
+            </label>
+            <label>Modelo
+                <input name="modelo" maxlength="120" required>
+            </label>
+            <label>Ubicación inicial
+                <input name="ubicacionInicial" maxlength="160" required>
+            </label>
+            <button type="submit">Registrar herramienta</button>
+        </form>
+    </section>
+
+    <section class="panel">
+        <div class="section-title">
+            <h2>Activos registrados</h2>
+            <button type="button" id="refreshButton">Actualizar</button>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>Control</th>
+                    <th>Herramienta</th>
+                    <th>Marca / modelo</th>
+                    <th>Estado</th>
+                    <th>Servicio</th>
+                    <th>Ubicación</th>
+                    <th>Supervisor responsable</th>
+                    <th>Último movimiento</th>
+                    <th>Historial</th>
+                </tr>
+                </thead>
+                <tbody id="toolsBody"></tbody>
+            </table>
+        </div>
+        <p id="emptyTools" class="muted" hidden>No hay herramientas registradas todavía.</p>
+    </section>
+
+    <div class="operations-grid operator-only" data-role-required="OPERATOR">
+        <section class="panel">
+            <h2>Asignar o reasignar</h2>
+            <form id="assignForm" class="form-grid">
+                <label>Activo
+                    <select name="herramientaId" required></select>
+                </label>
+                <label>Servicio
+                    <input name="servicio" maxlength="160" required>
+                </label>
+                <label>Ubicación
+                    <input name="ubicacion" maxlength="160" required>
+                </label>
+                <label>Supervisor responsable
+                    <input name="supervisor" maxlength="120" required>
+                </label>
+                <label>Observaciones
+                    <input name="observaciones" maxlength="500">
+                </label>
+                <button type="submit">Guardar asignación</button>
+            </form>
+        </section>
+
+        <section class="panel">
+            <h2>Registrar devolución</h2>
+            <form id="returnForm" class="form-grid">
+                <label>Activo
+                    <select name="herramientaId" required></select>
+                </label>
+                <label>Ubicación de devolución
+                    <input name="ubicacion" maxlength="160" required>
+                </label>
+                <label>Entregado por
+                    <input name="responsableMovimiento" maxlength="120">
+                </label>
+                <label>Observaciones
+                    <input name="observaciones" maxlength="500">
+                </label>
+                <button type="submit">Registrar devolución</button>
+            </form>
+        </section>
+    </div>
+
+    <section id="historyPanel" class="panel" hidden>
+        <div class="section-title">
+            <h2 id="historyTitle">Historial</h2>
+            <button type="button" id="closeHistoryButton">Cerrar</button>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Movimiento</th>
+                    <th>Servicio</th>
+                    <th>Ubicación</th>
+                    <th>Supervisor responsable</th>
+                    <th>Responsable de devolución</th>
+                    <th>Observaciones</th>
+                </tr>
+                </thead>
+                <tbody id="historyBody"></tbody>
+            </table>
+        </div>
+        <p id="emptyHistory" class="muted" hidden>Sin movimientos.</p>
+    </section>
+</main>
+<script type="module" src="herramientas.js"></script>
+</body>
+</html>

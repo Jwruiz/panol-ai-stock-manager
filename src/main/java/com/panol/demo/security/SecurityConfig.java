@@ -49,6 +49,9 @@ public class SecurityConfig {
                                 "/styles.css",
                                 "/roles.css",
                                 "/auth-client.js",
+                                "/herramientas.html",
+                                "/herramientas.css",
+                                "/herramientas.js",
                                 "/css/**",
                                 "/js/**",
                                 "/api/auth/**",
@@ -62,7 +65,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET,
                                 "/api/inventario/excel",
                                 "/api/maquinarias/ruta/**",
-                                "/api/remitos/consolidado/**"
+                                "/api/remitos/consolidado/**",
+                                "/api/herramientas",
+                                "/api/herramientas/**"
                         ).hasAnyAuthority(operatorAuthority, viewerAuthority)
 
                         // Operaciones de escritura (ingresos, salidas, chat operativo, remitos, maquinarias): solo OPERATOR
@@ -73,6 +78,8 @@ public class SecurityConfig {
                                 "/api/movimientos/**",
                                 "/api/remitos/**",
                                 "/api/maquinarias/**",
+                                "/api/herramientas",
+                                "/api/herramientas/**",
                                 "/api/stock/**"
                         ).hasAuthority(operatorAuthority)
                         .requestMatchers(HttpMethod.PUT,
@@ -81,6 +88,8 @@ public class SecurityConfig {
                                 "/api/movimientos/**",
                                 "/api/remitos/**",
                                 "/api/maquinarias/**",
+                                "/api/herramientas",
+                                "/api/herramientas/**",
                                 "/api/stock/**"
                         ).hasAuthority(operatorAuthority)
                         .requestMatchers(HttpMethod.PATCH,
@@ -89,6 +98,8 @@ public class SecurityConfig {
                                 "/api/movimientos/**",
                                 "/api/remitos/**",
                                 "/api/maquinarias/**",
+                                "/api/herramientas",
+                                "/api/herramientas/**",
                                 "/api/stock/**"
                         ).hasAuthority(operatorAuthority)
                         .requestMatchers(HttpMethod.DELETE,
@@ -97,6 +108,8 @@ public class SecurityConfig {
                                 "/api/movimientos/**",
                                 "/api/remitos/**",
                                 "/api/maquinarias/**",
+                                "/api/herramientas",
+                                "/api/herramientas/**",
                                 "/api/stock/**"
                         ).hasAuthority(operatorAuthority)
 
